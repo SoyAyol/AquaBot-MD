@@ -39,7 +39,6 @@ export default {
 *┊»* ${p}dado | ${p}moneda
 *┊»* ${p}pregunta *<texto>*
 *┊»* ${p}amor *<@usuario>*
-*┊»* ${p}ship
 *┊»* ${p}top *<categoría>*
 *╰┅────────┅✦*
 
