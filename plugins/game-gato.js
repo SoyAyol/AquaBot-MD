@@ -1,152 +1,141 @@
-const CLUB_TYPE = { open: 'Abierto', inviteOnly: 'Solo invitación', closed: 'Cerrado' };
+const tttGames = new Map();
 
-const RANKS_ES = {
-  'Bronze I': 'Bronce I', 'Bronze II': 'Bronce II', 'Bronze III': 'Bronce III',
-  'Silver I': 'Plata I', 'Silver II': 'Plata II', 'Silver III': 'Plata III',
-  'Gold I': 'Oro I', 'Gold II': 'Oro II', 'Gold III': 'Oro III',
-  'Diamond I': 'Diamante I', 'Diamond II': 'Diamante II', 'Diamond III': 'Diamante III',
-  'Mythic I': 'Mítico I', 'Mythic II': 'Mítico II', 'Mythic III': 'Mítico III',
-  'Legendary I': 'Legendario I', 'Legendary II': 'Legendario II', 'Legendary III': 'Legendario III',
-  'Masters I': 'Maestros I', 'Masters II': 'Maestros II', 'Masters III': 'Maestros III',
-  'Masters': 'Maestros', 'Pro': 'Pro'
-};
-
-const RANK_BY_ID = [
-  'Sin rango', 'Bronce I', 'Bronce II', 'Bronce III', 'Plata I', 'Plata II', 'Plata III',
-  'Oro I', 'Oro II', 'Oro III', 'Diamante I', 'Diamante II', 'Diamante III',
-  'Mítico I', 'Mítico II', 'Mítico III', 'Legendario I', 'Legendario II', 'Legendario III',
-  'Maestros I', 'Maestros II', 'Maestros III', 'Pro'
+const WIN_COMBOS = [
+  [0, 1, 2], [3, 4, 5], [6, 7, 8],
+  [0, 3, 6], [1, 4, 7], [2, 5, 8],
+  [0, 4, 8], [2, 4, 6]
 ];
 
-const cooldowns = new Map();
-let totalBrawlersCache = { count: 0, time: 0 };
+const NUM_EMOJIS = ['1️⃣', '2️⃣', '3️⃣', '4️⃣', '5️⃣', '6️⃣', '7️⃣', '8️⃣', '9️⃣'];
 
-function checkCooldown(sender) {
-  const now = Date.now();
-  const last = cooldowns.get(sender) || 0;
-  if (now - last < 5000) return false;
-  if (cooldowns.size >= 80) cooldowns.delete(cooldowns.keys().next().value);
-  cooldowns.set(sender, now);
-  return true;
+function renderBoard(board) {
+  const cells = board.map((c, i) => (c === 'X' ? '❌' : c === 'O' ? '⭕' : NUM_EMOJIS[i]));
+  return `${cells[0]}${cells[1]}${cells[2]}\n${cells[3]}${cells[4]}${cells[5]}\n${cells[6]}${cells[7]}${cells[8]}`;
 }
 
-function cleanTag(raw) {
-  const tag = (raw || '').trim().toUpperCase().replace(/^#/, '').replace(/O/g, '0');
-  return /^[0289PYLQGRJCUV]{3,12}$/.test(tag) ? tag : null;
-}
-
-async function fetchBrawl(path) {
-  const token = (global.brawlToken || '').trim();
-  if (!token || token.startsWith('PEGA_AQUI')) return { status: 401 };
-  const base = ['https:/', 'bsproxy.royaleapi.dev', 'v1', path].join('/');
-  const res = await fetch(base, {
-    headers: { Authorization: `Bearer ${token}` },
-    signal: AbortSignal.timeout(7000)
-  });
-  if (!res.ok) return { status: res.status };
-  return { status: 200, data: await res.json() };
-}
-
-async function getTotalBrawlers() {
-  const now = Date.now();
-  if (totalBrawlersCache.count > 0 && now - totalBrawlersCache.time < 43200000) {
-    return totalBrawlersCache.count;
+function checkWinner(board) {
+  for (const [a, b, c] of WIN_COMBOS) {
+    if (board[a] && board[a] === board[b] && board[a] === board[c]) return board[a];
   }
-  const hosts = ['api.' + 'brawlapi.com', 'brawlapi-v1.pages.dev'];
-  for (const h of hosts) {
-    try {
-      const url = ['https:/', h, 'v1', 'brawlers'].join('/');
-      const res = await fetch(url, {
-        headers: { 'User-Agent': 'Mozilla/5.0' },
-        signal: AbortSignal.timeout(5000)
-      });
-      if (res.ok) {
-        const json = await res.json();
-        const count = Array.isArray(json?.list) ? json.list.length : 0;
-        if (count > 0) {
-          totalBrawlersCache = { count, time: now };
-          return count;
-        }
-      }
-    } catch {}
-  }
-  return totalBrawlersCache.count;
+  return board.every(Boolean) ? 'DRAW' : null;
 }
 
-function formatRank(name, id, elo) {
-  const label = (name && (RANKS_ES[name] || name)) || RANK_BY_ID[id] || '';
-  if (!label || label === 'Sin rango') return elo > 0 ? `${elo} pts` : 'Sin rango';
-  return elo > 0 ? `${label} (${elo})` : label;
+async function formatUser(conn, jid) {
+  const num = await global.resolveLidToNum(conn, jid);
+  return {
+    tag: `@${num}`,
+    mentionJid: `${num}@s.whatsapp.net`
+  };
 }
 
 export default {
-  command: ['perfil', 'club'],
-  run: async (m, { sender, args, usedPrefix, command }) => {
-    if (!checkCooldown(sender)) return;
+  command: ['ttt', 'tresenraya', 'gato', 'delttt', 'delgato'],
+  group: true,
 
-    try {
-      if (command === 'perfil') {
-        const tag = cleanTag(args[0]);
-        if (!tag) return m.reply(`[ ℹ️ ] Envía el TAG de la cuenta deseada, puedes encontrarlo en el perfil (Ejemplo: *${usedPrefix}${command} #PR9QR8GRG*).`);
+  async before(m, { conn, chatId, sender, textBody }) {
+    const game = tttGames.get(chatId);
+    if (!game || game.status !== 'playing') return false;
 
-        const [res, total] = await Promise.all([fetchBrawl(`players/%23${tag}`), getTotalBrawlers()]);
-        if (res.status === 404) return m.reply('*[ ⚠️ ] Jugador no encontrado.* Verifica el TAG, puedes encontrarlo en tu perfil (Ejemplo: *#PR9QR8GRG*)');
-        if (res.status === 401 || res.status === 403) return m.reply('*[ ❌ ] Token de Brawl Stars inválido o sin configurar.*');
-        if (res.status !== 200) return m.reply('*[ ❌ ] No se pudo conectar con Brawl Stars en este momento.*');
+    const clean = textBody.trim().toLowerCase();
 
-        const p = res.data;
-        const owned = Array.isArray(p.brawlers) ? p.brawlers.length : 0;
-        const curRank = formatRank(p.rankedName, p.rankedRank, p.rankedElo);
-        const bestRank = formatRank(
-          p.highestAllTimeRankedName || p.highestRankedName,
-          p.highestAllTimeRankedRank ?? p.highestRankedRank,
-          p.highestAllTimeRankedElo ?? p.highestRankedElo
-        );
-        const club = p.club?.name ? `${p.club.name} (${p.club.tag})` : 'Sin club';
-
-        return m.reply(
-          `╭─〔 *PERFIL BRAWL STARS* 〕─┐\n` +
-          `│ 👤 *Nombre:* ${p.name} (${p.tag})\n` +
-          `│ 🏆 *Trofeos:* ${p.trophies} (Máx: ${p.highestTrophies})\n` +
-          `│ 🎖️ *Competitivo:* ${curRank}\n` +
-          `│ 🏅 *Mejor Rango:* ${bestRank}\n` +
-          `│ ⭐ *Nivel:* ${p.expLevel}\n` +
-          `│ 🤖 *Brawlers:* ${total ? `${owned}/${total}` : owned}\n` +
-          `│ 🛡️ *Club:* ${club}\n` +
-          `│ ⚔️ *Victorias 3v3:* ${p['3vs3Victories'] ?? 0}\n` +
-          `│ 🥇 *Supervivencia Solo:* ${p.soloVictories ?? 0}\n` +
-          `│ 👥 *Supervivencia Dúo:* ${p.duoVictories ?? 0}\n` +
-          `╰─────────────────────────┘`
-        );
-      }
-
-      if (command === 'club') {
-        const tag = cleanTag(args[0]);
-        if (!tag) return m.reply(`*[ ℹ️ ] Envía el TAG del club deseado, puedes encontrarlo en el club (Ejemplo: *${usedPrefix}${command} #82LJGUP2G*).`);
-
-        const res = await fetchBrawl(`clubs/%23${tag}`);
-        if (res.status === 404) return m.reply('*[ ⚠️ ] Club no encontrado.* Verifica el TAG, puedes encontrarlo en el club (Ejemplo: *#82LJGUP2G*).');
-        if (res.status === 401 || res.status === 403) return m.reply('*[ ❌ ] Token de Brawl Stars inválido o sin configurar.*');
-        if (res.status !== 200) return m.reply('*[ ❌ ] No se pudo conectar con Brawl Stars en este momento.*');
-
-        const c = res.data;
-        const members = Array.isArray(c.members) ? c.members.length : 0;
-        const desc = (c.description || 'Sin descripción').slice(0, 120);
-        const tipo = CLUB_TYPE[c.type] || c.type || 'Desconocido';
-
-        return m.reply(
-          `╭─〔 *CLUB BRAWL STARS* 〕─┐\n` +
-          `│ 🛡️ *Club:* ${c.name} (${c.tag})\n` +
-          `│ 🏆 *Trofeos:* ${c.trophies}\n` +
-          `│ 🎯 *Requeridos:* ${c.requiredTrophies}\n` +
-          `│ 🔓 *Acceso:* ${tipo}\n` +
-          `│ 👥 *Miembros:* ${members}/30\n` +
-          `│ 📝 *Desc:* ${desc}\n` +
-          `╰───────────────────────┘`
-        );
-      }
-    } catch {
-      return m.reply('*[ ❌ ] Error de red al consultar Brawl Stars.*');
+    if (['rendirse', 'salir', 'abandonar'].includes(clean)) {
+      if (sender !== game.playerX && sender !== game.playerO) return false;
+      tttGames.delete(chatId);
+      const u = await formatUser(conn, sender);
+      await conn.sendMessage(chatId, {
+        text: `🏳️ ${u.tag} se ha rendido. *¡Fin de la partida!*`,
+        mentions: [u.mentionJid]
+      }, { quoted: m });
+      return true;
     }
+
+    if (!/^[1-9]$/.test(clean)) return false;
+    const expectedPlayer = game.turn === 'X' ? game.playerX : game.playerO;
+    if (sender !== expectedPlayer) return false;
+
+    const idx = parseInt(clean, 10) - 1;
+    if (game.board[idx]) {
+      await m.reply('⚠️ Esa casilla ya está ocupada. Elige otra del 1 al 9.');
+      return true;
+    }
+
+    game.board[idx] = game.turn;
+    const result = checkWinner(game.board);
+    const boardStr = renderBoard(game.board);
+
+    const uX = await formatUser(conn, game.playerX);
+    const uO = await formatUser(conn, game.playerO);
+
+    if (result === 'X' || result === 'O') {
+      tttGames.delete(chatId);
+      const winner = result === 'X' ? uX : uO;
+      await conn.sendMessage(chatId, {
+        text: `🎮 *TRES EN RAYA*\n\n${boardStr}\n\n🏆 *¡Ganador:* ${winner.tag} (${result === 'X' ? '❌' : '⭕'})!`,
+        mentions: [winner.mentionJid]
+      }, { quoted: m });
+      return true;
+    }
+
+    if (result === 'DRAW') {
+      tttGames.delete(chatId);
+      await conn.sendMessage(chatId, {
+        text: `🎮 *TRES EN RAYA*\n\n${boardStr}\n\n🤝 *¡Empate!* Nadie ganó esta ronda.`
+      }, { quoted: m });
+      return true;
+    }
+
+    game.turn = game.turn === 'X' ? 'O' : 'X';
+    const nextUser = game.turn === 'X' ? uX : uO;
+
+    await conn.sendMessage(chatId, {
+      text: `🎮 *TRES EN RAYA*\n\n${boardStr}\n\nTurno de: ${nextUser.tag} (${game.turn === 'X' ? '❌' : '⭕'})\n_(Envía un número del 1 al 9 o "rendirse")_`,
+      mentions: [nextUser.mentionJid]
+    }, { quoted: m });
+
+    return true;
+  },
+
+  async run(m, { conn, chatId, sender, command }) {
+    if (command === 'delttt' || command === 'delgato') {
+      if (!tttGames.has(chatId)) return m.reply('⚠️ No hay ninguna partida activa en este grupo.');
+      tttGames.delete(chatId);
+      return m.reply('🗑️ Partida de Tres en Raya eliminada.');
+    }
+
+    const existing = tttGames.get(chatId);
+    const uSender = await formatUser(conn, sender);
+
+    if (!existing) {
+      tttGames.set(chatId, {
+        status: 'waiting',
+        playerX: sender,
+        playerO: null,
+        board: Array(9).fill(null),
+        turn: 'X'
+      });
+      return conn.sendMessage(chatId, {
+        text: `🎮 *TRES EN RAYA*\n\n${uSender.tag} (❌) ha creado una sala.\nPara unirte, escribe *${global.prefix[0]}gato*`,
+        mentions: [uSender.mentionJid]
+      }, { quoted: m });
+    }
+
+    if (existing.status === 'waiting') {
+      if (existing.playerX === sender) {
+        return m.reply('⏳ Ya estás esperando rival. Dile a alguien que escriba *.gato* o usa *.delgato* para cancelar.');
+      }
+
+      existing.playerO = sender;
+      existing.status = 'playing';
+
+      const uX = await formatUser(conn, existing.playerX);
+      const uO = await formatUser(conn, existing.playerO);
+
+      return conn.sendMessage(chatId, {
+        text: `🎮 *¡PARTIDA INICIADA!*\n\n❌ ${uX.tag}\n⭕ ${uO.tag}\n\n${renderBoard(existing.board)}\n\nTurno de: ${uX.tag} (❌)\n_(Responde con un número del 1 al 9)_`,
+        mentions: [uX.mentionJid, uO.mentionJid]
+      }, { quoted: m });
+    }
+
+    return m.reply('⚠️ Ya hay una partida en curso en este grupo. Usa *.delgato* si quieres terminarla.');
   }
 };
