@@ -8,11 +8,12 @@ export default {
     const u = process.uptime() | 0;
 
     await conn.sendMessage(m.chat, {
-      text: `❖––––––『 *THE MYSTIC - LITE* 』
+      text: `❖––––––『 *Aqua Bot - LITE* 』
 ┊✦ 👋 *Hola,* @${global.cleanId(m.sender)}
 ┊✦ 📅 *Fecha:* ${fecha}
 ┊✦ ⏳ *Hora:* ${hora}
 ┊✦ ⚡ *Activo:* ${(u / 3600) | 0}h ${((u % 3600) / 60) | 0}m ${u % 60}s
+┊✦ ❔ *¿Dudas o bugs?* [blank]
 ╰━═┅═━––––––๑
 
 *❖─┅──┅〈 INFO Y SISTEMA 〉*
