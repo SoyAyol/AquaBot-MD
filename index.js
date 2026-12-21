@@ -15,7 +15,7 @@ import makeWASocket, {
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
-const sessionDir = path.join(__dirname, global.sessionName || 'MysticSession');
+const sessionDir = path.join(__dirname, global.sessionName || 'AquaSession');
 const pluginsDir = path.join(__dirname, 'plugins');
 const dbPath = path.join(__dirname, 'database.json');
 const dbTmpPath = path.join(__dirname, 'database.json.tmp');
@@ -170,22 +170,26 @@ async function loadPlugins() {
 }
 
 // --- RESOLVER LID A NÚMERO ---
-const resolveLidToNum = async (conn, jid) => {
-  if (!jid || typeof jid !== 'string') return '';
-  const raw = jid.split('@')[0].split(':')[0];
-  if (!jid.endsWith('@lid')) return normPhone(raw);
-  try {
-    const pn = await conn.signalRepository?.lidMapping?.getPNForLID?.(jid);
-    if (pn) return normPhone(pn);
-  } catch {}
-  try {
-    const revPath = path.join(sessionDir, `lid-mapping-${raw}_reverse.json`);
-    if (fs.existsSync(revPath)) {
-      const pn = JSON.parse(fs.readFileSync(revPath, 'utf-8'));
-      if (pn) return normPhone(String(pn));
+const lidCache = new Map();
+
+global.resolveLidToNum = async (conn, jid, chatId = '') => {
+  if (!jid) return '';
+  if (!jid.endsWith('@lid')) return jid.split('@')[0].split(':')[0];
+  if (lidCache.has(jid)) return lidCache.get(jid);
+
+  if (lidCache.size > 5000) lidCache.clear();
+
+  if (chatId && chatId.endsWith('@g.us')) {
+    const meta = await global.getGroupMetadata(conn, chatId).catch(() => null);
+    for (const p of meta?.participants || []) {
+      const real = p.phoneNumber || (p.jid && !p.jid.endsWith('@lid') ? p.jid : '');
+      if (p.id && real) lidCache.set(p.id, real.split('@')[0].split(':')[0]);
+      if (p.lid && real) lidCache.set(p.lid, real.split('@')[0].split(':')[0]);
     }
-  } catch {}
-  return normPhone(raw);
+    if (lidCache.has(jid)) return lidCache.get(jid);
+  }
+
+  return jid.split('@')[0].split(':')[0];
 };
 
 // --- CONEXIÓN PRINCIPAL ---
@@ -239,7 +243,7 @@ async function startBot() {
     } else if (connection === 'close') {
       const statusCode = new Boom(lastDisconnect?.error)?.output?.statusCode;
       if (statusCode === DisconnectReason.loggedOut) {
-        console.log(`❌ Sesión cerrada. Borra ${global.sessionName || 'MysticSession'} y vuelve a vincular.`);
+        console.log(`❌ Sesión cerrada. Borra ${global.sessionName || 'AquaSession'} y vuelve a vincular.`);
         process.exit(1);
       } else {
         setTimeout(() => startBot(), 3000);
@@ -452,6 +456,13 @@ const prefixes = Array.isArray(global.prefix) ? global.prefix : [global.prefix |
     }
   });
 }
+
+process.on('uncaughtException', (err) => {
+  console.error('Error ignorado:', err?.message || err);
+});
+process.on('unhandledRejection', (reason) => {
+  console.error('Promesa ignorada:', reason?.message || reason);
+});
 
 process.on('SIGINT', () => {
   writeDBSync();
