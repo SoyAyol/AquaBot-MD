@@ -5,7 +5,7 @@ global.owner = [
 ];
 
 global.botNumber = '5210000000000';
-global.wm = 'The Mystic - Bot Lite';
+global.wm = 'Aqua Bot - Lite (BETA)';
 global.prefix = ['.'];
-global.sessionName = 'MysticSession';
-global.brawlToken = 'Pega_tu_token_aqui';
+global.sessionName = 'AquaSession';
+global.brawlToken = '';
