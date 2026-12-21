@@ -1,7 +1,7 @@
 {
-  "name": "themystic-bot-md-lite",
+  "name": "aqua-bot-md",
   "version": "1.0.0",
-  "description": "Bot de WhatsApp ultra ligero optimizado para 256 MB RAM",
+  "description": "Un bot automatizado para WhatsApp basado en Node.js y Baileys.",
   "main": "index.js",
   "type": "module",
   "scripts": {
